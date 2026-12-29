@@ -3,7 +3,7 @@ class ApiConfig {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:5000/api',
+    defaultValue: 'https://crumpet-rotunda-recent.ngrok-free.dev/api',
   );
 
   static const Duration timeout = Duration(seconds: 15);

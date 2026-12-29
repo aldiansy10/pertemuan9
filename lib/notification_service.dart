@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:pertemuan8/api/api_service.dart';
 import 'package:pertemuan8/firebase_options.dart';
+import 'package:pertemuan8/models/chat.dart';
 import 'package:pertemuan8/notification_detail_screen.dart';
+import 'package:pertemuan8/screens/chat_room_screen.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -20,6 +22,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 class NotificationService {
   NotificationService._();
+
+  static int? activeConversationId;
 
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
   static final FlutterLocalNotificationsPlugin _localNotif =
@@ -60,7 +64,9 @@ class NotificationService {
       settings: const InitializationSettings(android: androidInit),
       onDidReceiveNotificationResponse: (NotificationResponse response) {
         if (response.payload != null) {
-          _openDetail(jsonDecode(response.payload!) as Map<String, dynamic>);
+          _handleNotificationTap(
+            jsonDecode(response.payload!) as Map<String, dynamic>,
+          );
         }
       },
     );
@@ -97,25 +103,30 @@ class NotificationService {
 
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
       debugPrint('[FCM] Dibuka dari BACKGROUND');
-      _openDetail(_messageToMap(message));
+      _handleNotificationTap(_messageToMap(message));
     });
 
     final initialMessage = await _messaging.getInitialMessage();
     if (initialMessage != null) {
       debugPrint('[FCM] Dibuka dari kondisi MATI (terminated)');
-      _openDetail(_messageToMap(initialMessage));
+      _handleNotificationTap(_messageToMap(initialMessage));
     }
 
     final launchDetails = await _localNotif.getNotificationAppLaunchDetails();
     final payload = launchDetails?.notificationResponse?.payload;
     if ((launchDetails?.didNotificationLaunchApp ?? false) && payload != null) {
-      _openDetail(jsonDecode(payload) as Map<String, dynamic>);
+      _handleNotificationTap(jsonDecode(payload) as Map<String, dynamic>);
     }
   }
 
   static Future<void> _showForegroundNotification(RemoteMessage message) async {
     debugPrint('[FCM] Pesan FOREGROUND: ${message.notification?.title}');
     _foregroundController.add(message);
+
+    final convId = _parseConversationId(message.data);
+    if (convId != null && activeConversationId == convId) {
+      return;
+    }
 
     final notification = message.notification;
     if (notification == null) return;
@@ -138,12 +149,52 @@ class NotificationService {
     );
   }
 
+  static int? _parseConversationId(Map<String, dynamic> data) {
+    final raw = data['conversation_id'] ?? data['chat_id'];
+    if (raw == null) return null;
+    if (raw is int) return raw;
+    return int.tryParse(raw.toString());
+  }
+
   static Map<String, dynamic> _messageToMap(RemoteMessage message) {
     return {
       'title': message.notification?.title ?? '-',
       'body': message.notification?.body ?? '-',
       ...message.data,
     };
+  }
+
+  static void _handleNotificationTap(Map<String, dynamic> data) {
+    final convId = _parseConversationId(data);
+    if (convId != null) {
+      _openChatRoom(convId, data);
+      return;
+    }
+    _openDetail(data);
+  }
+
+  static void _openChatRoom(int convId, Map<String, dynamic> data) {
+    final title = (data['title'] ?? data['sender_name'] ?? 'Chat').toString();
+    final type = (data['type'] ?? 'private').toString();
+    final conv = Conversation(
+      id: convId,
+      type: type,
+      title: title,
+    );
+
+    void push() {
+      navigatorKey.currentState?.push(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(conversation: conv),
+        ),
+      );
+    }
+
+    if (navigatorKey.currentState != null) {
+      push();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => push());
+    }
   }
 
   static void _openDetail(Map<String, dynamic> data) {
